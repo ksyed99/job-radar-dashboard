@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Job Radar</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    /* ── Reset + base ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:       #07090f;
+      --surface:  #0d1220;
+      --border:   #1a2540;
+      --text:     #e2e8f0;
+      --muted:    #64748b;
+      --dim:      #334155;
+      --hot:      #f87171;
+      --info:     #60a5fa;
+      --success:  #34d399;
+      --warning:  #fbbf24;
+      --danger:   #f87171;
+    }
+    body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; min-height: 100vh; }
+
+    /* ── Nav ── */
+    nav { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 24px;
+          display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; }
+    .brand { font-size: 16px; font-weight: 700; letter-spacing: 0.12em; }
+    .sync-btn { background: transparent; border: 1px solid var(--border); color: var(--info);
+               padding: 5px 14px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+    .sync-info { font-size: 11px; color: var(--dim); font-family: monospace; }
+
+    /* ── Layout ── */
+    main { max-width: 1100px; margin: 0 auto; padding: 20px 24px; }
+
+    /* ── Stats ── */
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+    .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px 18px; }
+    .stat-label { font-size: 11px; color: var(--dim); font-family: monospace; letter-spacing: 0.08em; margin-bottom: 6px; }
+    .stat-val { font-size: 30px; font-weight: 700; font-family: monospace; line-height: 1; }
+
+    /* ── Controls ── */
+    .controls { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; align-items: center; }
+    .controls input { background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+                      padding: 7px 14px; color: var(--text); font-size: 13px; outline: none; width: 260px; }
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+    .tab-btn { background: transparent; border: 1px solid var(--border); color: var(--dim); padding: 5px 12px;
+               border-radius: 5px; font-size: 11px; font-family: monospace; cursor: pointer; letter-spacing: 0.05em; }
+    .tab-btn.active { background: rgba(37,99,235,0.15); border-color: rgba(37,99,235,0.5); color: var(--info); }
+
+    /* ── Job rows ── */
+    .job-list { display: flex; flex-direction: column; gap: 6px; }
+    .job-row { background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+               display: flex; overflow: hidden; }
+    .job-bar { width: 3px; flex-shrink: 0; }
+    .job-inner { display: flex; align-items: center; gap: 12px; padding: 12px 16px; flex: 1; min-width: 0; }
+    .hot-badge { background: rgba(239,68,68,0.15); color: var(--hot); font-size: 9px; font-family: monospace;
+                 padding: 2px 5px; border-radius: 3px; font-weight: 700; }
+    .status-badge { border-radius: 4px; padding: 3px 8px; font-size: 9px; font-family: monospace;
+                    font-weight: 700; flex-shrink: 0; min-width: 72px; text-align: center; border: 1px solid; }
+    .job-info { flex: 1; min-width: 0; }
+    .job-title { font-size: 14px; font-weight: 600; margin-bottom: 3px;
+                 overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .job-meta { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+    .job-salary { font-size: 12px; color: var(--muted); font-family: monospace; flex-shrink: 0; }
+    .job-time { font-size: 11px; font-family: monospace; flex-shrink: 0; min-width: 65px; text-align: right; }
+    .job-actions { display: flex; gap: 5px; flex-shrink: 0; align-items: center; }
+    .btn-apply { background: rgba(37,99,235,0.15); color: var(--info); border: 1px solid rgba(37,99,235,0.4);
+                 padding: 5px 11px; border-radius: 5px; font-size: 11px; font-family: monospace;
+                 text-decoration: none; cursor: pointer; }
+    .btn-icon { background: transparent; border: 1px solid var(--border); color: var(--muted);
+                padding: 5px 9px; border-radius: 5px; font-size: 13px; cursor: pointer; line-height: 1; }
+    .btn-icon:hover, .btn-apply:hover, .tab-btn:hover, .sync-btn:hover { opacity: 0.75; }
+    .empty { text-align: center; padding: 60px; color: var(--dim); font-size: 13px; font-family: monospace; }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="brand">JOB RADAR</div>
+  <div style="display:flex;gap:16px;align-items:center">
+    <span class="sync-info" id="sync-info">connecting...</span>
+    <button class="sync-btn" onclick="loadJobs()">↻ Sync</button>
+  </div>
+</nav>
+
+<main>
+  <div class="stats" id="stats"></div>
+  <div class="controls">
+    <input type="text" id="search" placeholder="Search jobs, companies, locations..." oninput="renderList()" />
+    <div class="tabs" id="tabs"></div>
+  </div>
+  <div class="job-list" id="list"></div>
+  <p style="text-align:center;font-size:11px;color:var(--dim);margin-top:20px;font-family:monospace">
+    job radar — connected to supabase
+  </p>
+</main>
+
+<script>
+  // ── CONFIGURE THESE TWO VALUES ──────────────────────────────────────────────
+  const SUPABASE_URL = "https://pejwczecwbnfnxpcioqt.supabase.co";       // e.g. https://xxxx.supabase.co
+  const SUPABASE_ANON_KEY = "sb_publishable_EcaVsP1KALt3NH6l7KiiNw__uAfQ40z";      // Settings > API > anon public
+  // ───────────────────────────────────────────────────────────────────────────
+
+  const { createClient } = supabase;
+  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  let jobs = [];
+  let curTab = "all";
+
+  const STATUS = {
+    new:       { label: "NEW",       fg: "#93c5fd", bg: "rgba(37,99,235,0.12)",   bd: "rgba(37,99,235,0.4)"  },
+    applied:   { label: "APPLIED",   fg: "#fbbf24", bg: "rgba(217,119,6,0.12)",   bd: "rgba(217,119,6,0.4)"  },
+    interview: { label: "INTERVIEW", fg: "#34d399", bg: "rgba(16,185,129,0.12)",  bd: "rgba(16,185,129,0.4)" },
+    rejected:  { label: "REJECTED",  fg: "#f87171", bg: "rgba(239,68,68,0.12)",   bd: "rgba(239,68,68,0.4)"  },
+    skipped:   { label: "SKIPPED",   fg: "#475569", bg: "rgba(71,85,105,0.12)",   bd: "rgba(71,85,105,0.4)"  },
+  };
+  const SRC_CLR = {
+    "Adzuna": "#fbbf24",
+    "SmartRecruiters": "#60a5fa",
+    "Welcome to the Jungle": "#34d399",
+    "Amazon Jobs": "#fbbf24",
+    "Company Portal": "#f472b6",
+  };
+
+  const isHot = d => (Date.now() - new Date(d)) < 7200000;
+  const tAgo  = d => {
+    const m = Math.floor((Date.now() - new Date(d)) / 60000), h = Math.floor(m / 60);
+    return m < 60 ? m+"m ago" : h < 24 ? h+"h "+Math.floor(m%60)+"m ago" : Math.floor(h/24)+"d ago";
+  };
+
+  async function loadJobs() {
+    document.getElementById("sync-info").textContent = "syncing...";
+    const { data, error } = await sb.from("jobs").select("*").order("found_at", { ascending: false }).limit(200);
+    if (error) { console.error(error); document.getElementById("sync-info").textContent = "error"; return; }
+    jobs = data;
+    const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    document.getElementById("sync-info").textContent = "synced " + t;
+    renderAll();
+  }
+
+  async function setStatus(id, status) {
+    await sb.from("jobs").update({ status }).eq("id", id);
+    jobs = jobs.map(j => j.id === id ? { ...j, status } : j);
+    renderAll();
+  }
+  window.setStatus = setStatus;
+  window.setTab = t => { curTab = t; renderAll(); };
+
+  function renderStats() {
+    document.getElementById("stats").innerHTML = [
+      { label: "HOT RIGHT NOW", val: jobs.filter(j => j.status === "new" && isHot(j.found_at)).length, color: "#f87171" },
+      { label: "NEW TODAY",     val: jobs.filter(j => (Date.now() - new Date(j.found_at)) < 86400000).length, color: "#60a5fa" },
+      { label: "APPLIED",       val: jobs.filter(j => j.status === "applied").length, color: "#fbbf24" },
+      { label: "INTERVIEWS",    val: jobs.filter(j => j.status === "interview").length, color: "#34d399" },
+    ].map(s => `
+      <div class="stat">
+        <div class="stat-label">${s.label}</div>
+        <div class="stat-val" style="color:${s.color}">${s.val}</div>
+      </div>`).join("");
+  }
+
+  function renderTabs() {
+    const tabs = ["all","new","applied","interview","rejected","skipped"];
+    document.getElementById("tabs").innerHTML = tabs.map(t => {
+      const cnt = t === "all" ? jobs.length : jobs.filter(j => j.status === t).length;
+      return `<button class="tab-btn${t===curTab?" active":""}" onclick="setTab('${t}')">${t.toUpperCase()} ${cnt}</button>`;
+    }).join("");
+  }
+
+  function renderList() {
+    const q = (document.getElementById("search")?.value || "").toLowerCase();
+    const filtered = jobs.filter(j => {
+      const mt = curTab === "all" || j.status === curTab;
+      const mq = !q || [j.title, j.company, j.location].some(f => (f||"").toLowerCase().includes(q));
+      return mt && mq;
+    });
+
+    const list = document.getElementById("list");
+    if (!filtered.length) { list.innerHTML = `<div class="empty">NO JOBS MATCH FILTER</div>`; return; }
+
+    list.innerHTML = filtered.map(j => {
+      const hot = isHot(j.found_at) && j.status === "new";
+      const cfg = STATUS[j.status] || STATUS.new;
+      const acts = j.status === "new" ? `
+        <button class="btn-icon" onclick="setStatus('${j.id}','applied')" title="Mark applied" style="color:#34d399;border-color:rgba(52,211,153,0.4)">✓</button>
+        <button class="btn-icon" onclick="setStatus('${j.id}','skipped')" title="Skip">✕</button>
+      ` : j.status === "applied" ? `
+        <button class="btn-icon" onclick="setStatus('${j.id}','interview')" title="Got interview" style="color:#34d399;border-color:rgba(52,211,153,0.4)">⌖</button>
+      ` : "";
+
+      return `
+      <div class="job-row">
+        <div class="job-bar" style="background:${cfg.bd}"></div>
+        <div class="job-inner">
+          <div style="width:36px;text-align:center;flex-shrink:0">
+            ${hot ? `<span class="hot-badge">HOT</span>` : ""}
+          </div>
+          <div class="status-badge" style="background:${cfg.bg};color:${cfg.fg};border-color:${cfg.bd}">${cfg.label}</div>
+          <div class="job-info">
+            <div class="job-title">${j.title}</div>
+            <div class="job-meta">
+              <span>${j.company}</span><span style="color:#1e293b">·</span>
+              <span>${j.location}</span><span style="color:#1e293b">·</span>
+              <span style="color:${SRC_CLR[j.source]||"#64748b"}">${j.source}</span>
+            </div>
+          </div>
+          <div class="job-salary">${j.salary || ""}</div>
+          <div class="job-time" style="color:${hot?"#f87171":"#334155"};font-weight:${hot?"600":"400"}">${tAgo(j.found_at)}</div>
+          <div class="job-actions">
+            <a href="${j.url}" target="_blank" class="btn-apply">APPLY ↗</a>
+            ${acts}
+          </div>
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  function renderAll() { renderStats(); renderTabs(); renderList(); }
+
+  loadJobs();
+  setInterval(loadJobs, 300000); // auto-refresh every 5 min
+</script>
+</body>
+</html>
